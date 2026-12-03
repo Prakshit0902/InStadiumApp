@@ -59,6 +59,15 @@ export type Directions = {
   steps: string[];
 };
 
+export type FacilityType = 'food' | 'restroom' | 'firstaid' | 'water' | 'merch' | 'atm' | 'parking';
+
+export type FacilityRoute = {
+  facility: { id: string; type: FacilityType; label: string };
+  distanceMeters: number;
+  walkMinutes: number;
+  steps: string[];
+};
+
 export function seatQuery(ref: SeatRef) {
   return `stand=${encodeURIComponent(ref.stand)}&level=${ref.level}&block=${encodeURIComponent(ref.block)}&row=${ref.row}&seat=${ref.seat}`;
 }

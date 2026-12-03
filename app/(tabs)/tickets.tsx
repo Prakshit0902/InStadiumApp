@@ -5,9 +5,73 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { AuthContext } from '@/providers/auth-provider';
 import { landingColors, landingFonts } from '@/components/landing/theme';
-import { formatMatchDate, getJson, seatQuery, useAuthedFetch, type Directions, type Ticket } from '@/lib/venue';
+import { formatMatchDate, getJson, seatQuery, useAuthedFetch, type Directions, type FacilityRoute, type FacilityType, type Ticket } from '@/lib/venue';
 
 type DirectionsState = Directions | 'loading' | { error: string };
+type FacilityState = { type: FacilityType; result: FacilityRoute | 'loading' | { error: string } };
+
+const FACILITY_BUTTONS: { type: FacilityType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { type: 'restroom', label: 'Restroom', icon: 'man-outline' },
+  { type: 'food', label: 'Food', icon: 'restaurant-outline' },
+  { type: 'firstaid', label: 'First aid', icon: 'medkit-outline' },
+  { type: 'water', label: 'Water', icon: 'water-outline' },
+];
+
+/** "Nearest restroom / food / ..." from the seat, with walking directions */
+function FacilityFinder({ ticket }: { ticket: Ticket }) {
+  const [state, setState] = useState<FacilityState | null>(null);
+
+  const find = async (type: FacilityType) => {
+    if (state?.type === type && state.result !== 'loading') {
+      setState(null);
+      return;
+    }
+    setState({ type, result: 'loading' });
+    try {
+      const result = await getJson<FacilityRoute>(
+        `/api/stadiums/${encodeURIComponent(ticket.stadiumId)}/facility-route?${seatQuery(ticket)}&type=${type}`
+      );
+      setState({ type, result });
+    } catch (e) {
+      setState({ type, result: { error: e instanceof Error ? e.message : 'Could not find a route' } });
+    }
+  };
+
+  const result = state?.result;
+  return (
+    <View style={styles.facilities}>
+      <Text style={styles.statLabel}>Nearest to your seat</Text>
+      <View style={styles.facilityRow}>
+        {FACILITY_BUTTONS.map((b) => {
+          const active = state?.type === b.type;
+          return (
+            <Pressable key={b.type} onPress={() => void find(b.type)} style={[styles.facilityChip, active && styles.facilityChipActive]}>
+              <Ionicons name={b.icon} size={14} color={active ? landingColors.blush : landingColors.plum} />
+              <Text style={[styles.facilityChipText, active && { color: landingColors.blush }]}>{b.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {result === 'loading' && <ActivityIndicator color={landingColors.rose} />}
+      {result && result !== 'loading' && 'error' in result && <Text style={styles.errorText}>{result.error}</Text>}
+      {result && result !== 'loading' && !('error' in result) && (
+        <View style={styles.facilityResult}>
+          <Text style={styles.facilityTitle}>
+            {result.facility.label} · {result.distanceMeters} m · {Math.max(1, Math.round(result.walkMinutes))} min
+          </Text>
+          {result.steps.map((step, i) => (
+            <View key={i} style={styles.step}>
+              <View style={[styles.stepDot, { backgroundColor: landingColors.plum }]}>
+                <Text style={styles.stepNum}>{i + 1}</Text>
+              </View>
+              <Text style={styles.stepText}>{step}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
 
 function SeatCell({ label, value }: { label: string; value: string | number }) {
   return (
@@ -105,7 +169,8 @@ function TicketCard({
                 <Text style={styles.stepText}>{step}</Text>
               </View>
             ))}
-            <Text style={styles.footnote}>*Simulated queue 30 min before the start. Layout is estimated.</Text>
+            <FacilityFinder ticket={ticket} />
+            <Text style={styles.footnote}>*Simulated queue 30 min before the start. Layout and facility locations are estimated.</Text>
           </View>
         )}
       </View>
@@ -307,5 +372,12 @@ const styles = StyleSheet.create({
   stepDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: landingColors.rose, alignItems: 'center', justifyContent: 'center' },
   stepNum: { fontFamily: landingFonts.sansSemiBold, fontSize: 10, color: landingColors.blush },
   stepText: { flex: 1, fontFamily: landingFonts.sansRegular, fontSize: 12.5, lineHeight: 18, color: landingColors.plum },
+  facilities: { gap: 8, marginTop: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: landingColors.border },
+  facilityRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  facilityChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: landingColors.border },
+  facilityChipActive: { backgroundColor: landingColors.plum, borderColor: landingColors.plum },
+  facilityChipText: { fontFamily: landingFonts.sansSemiBold, fontSize: 11, color: landingColors.plum },
+  facilityResult: { gap: 8, padding: 10, borderRadius: 12, backgroundColor: landingColors.blush },
+  facilityTitle: { fontFamily: landingFonts.sansSemiBold, fontSize: 12.5, color: landingColors.plum },
   footnote: { fontFamily: landingFonts.sansRegular, fontSize: 10, color: landingColors.subtle },
 });
