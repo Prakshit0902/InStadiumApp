@@ -10,6 +10,7 @@ import { MatchesSection } from '@/components/stadium/MatchesSection';
 import { PlayersSection } from '@/components/stadium/PlayersSection';
 import { LocationSection } from '@/components/stadium/MapsSection';
 import { NearbyStadiumsSection } from '@/components/stadium/NearbyStadiumsSection';
+import { Explore3DCard } from '@/components/stadium/Explore3DCard';
 import { useStadiumDetail } from '@/components/stadium/use-stadium-detail';
 import { resolveStadiumImage } from '@/components/landing/data';
 import { landingColors } from '@/components/landing/theme';
@@ -85,6 +86,12 @@ export default function StadiumDetailScreen() {
             </View>
           </EntranceView>
         )}
+
+        <EntranceView delay={0}>
+          <View style={styles.sectionGap}>
+            <Explore3DCard stadiumId={stadium.id} stadiumName={stadium.name} />
+          </View>
+        </EntranceView>
 
         <EntranceView delay={0}>
           <View style={styles.sectionGap}>

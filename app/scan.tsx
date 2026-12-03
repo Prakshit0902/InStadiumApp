@@ -5,6 +5,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { AuthContext } from '@/providers/auth-provider';
+import { parseTicketLink } from '@/lib/venue';
 
 function getApiBaseUrl() {
   const base = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -55,6 +56,26 @@ export default function ScanScreen() {
       }
 
       setIsScanned(true);
+
+      // Ticket QR from a stadium's 3D guide on the website
+      const ticket = parseTicketLink(data);
+      if (ticket) {
+        router.replace({
+          pathname: '/add-ticket',
+          params: {
+            stadium: ticket.stadiumId,
+            stand: ticket.stand,
+            level: String(ticket.level),
+            block: ticket.block,
+            row: String(ticket.row),
+            seat: String(ticket.seat),
+            ...(ticket.matchTitle ? { match: ticket.matchTitle } : {}),
+            ...(ticket.matchDate ? { date: ticket.matchDate } : {}),
+          },
+        });
+        return;
+      }
+
       const code = parseScannedCode(data);
 
       if (!code) {

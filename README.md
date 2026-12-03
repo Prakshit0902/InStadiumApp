@@ -556,11 +556,46 @@ npm install
 npm run start
 ```
 
-### Backend (from app root)
+### Backend (shared with the website)
+
+The app now uses the same backend as the website: the Next.js API in the **InStadiumWeb** repo. Start it there and point the app at it:
 
 ```bash
-npm run backend:dev
+# in InStadiumWeb
+npm run dev                         # http://localhost:3000
+
+# in this repo (.env)
+EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:3000   # Android emulator
+# or http://<your-laptop-ip>:3000 on a phone, or the deployed web URL
 ```
+
+The old Express server in `backend/` is superseded. Every route the app calls (`/api/stadiums`, `/api/sports`, `/api/players`, `/api/qr/resolve`, `/api/chat`, `/api/auth/me`, `/api/visits`, `/api/inquiries`) is served by InStadiumWeb. `npm run backend:dev` still works if you need it for comparison.
+
+`react-native-webview` is a native module, so rebuild the dev client once after pulling (`npx expo run:android` / `npx expo run:ios`, or an EAS development build).
+
+## 18A) 3D Venue Guide and Ticket Wallet
+
+```mermaid
+flowchart LR
+      scan[Scan ticket QR\nor add manually]
+      wallet[Tickets tab\nwallet]
+      dirs[Directions\nbest gate, queue, steps]
+      guide[3D guide\nWebView of /stadium/id/3d]
+      api[(InStadiumWeb API)]
+
+      scan --> wallet
+      wallet --> dirs
+      wallet --> guide
+      scan -- POST /api/tickets --> api
+      wallet -- GET /api/tickets --> api
+      dirs -- GET /api/stadiums/:id/directions --> api
+      guide -- embed=1&seat... --> api
+```
+
+- **Stadium screen → "Explore in 3D"** opens the 3D model of the venue (`app/venue-3d/[id].tsx`). It shows the web viewer in embed mode, so web and app share one implementation.
+- **Tickets tab** (`app/(tabs)/tickets.tsx`): the signed-in user's tickets, each with "Guide me in 3D" (opens the guided walk from the gate to the seat) and native turn-by-turn directions with the recommended gate and a simulated queue time.
+- **Add ticket** (`app/add-ticket.tsx`): choose the stadium, then the stand, level, block, row and seat from the venue layout API. Scanning the QR from the website's 3D guide (`instadiumapp://add-ticket?...`) opens this screen pre-filled. It works from the in-app scanner or the phone camera.
+- Stadium layouts are modelled from capacity and public information, and gate queues are simulated. The UI says so wherever those numbers appear.
 
 ## 19) Reserved Space for Future Deep Technical Documentation
 

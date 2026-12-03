@@ -123,6 +123,8 @@ export default function RootLayout() {
             <Stack.Screen name="press-media" options={{ headerShown: true, title: 'Press and Media' }} />
             <Stack.Screen name="inquiries" options={{ headerShown: true, title: 'Inquiries' }} />
             <Stack.Screen name="search-stadium" options={{ headerShown: true, title: 'Search Stadium' }} />
+            <Stack.Screen name="venue-3d/[id]" options={{ headerShown: true, title: '3D Venue Guide' }} />
+            <Stack.Screen name="add-ticket" options={{ headerShown: true, title: 'Add Ticket' }} />
             <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
           </Stack>
           <FloatingChatbot />
