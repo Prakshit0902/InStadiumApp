@@ -89,8 +89,9 @@ export default function Venue3DScreen() {
           onError={(e) => setFailure({ network: e.nativeEvent.description })}
           onHttpError={(e) => setFailure({ status: e.nativeEvent.statusCode })}
           onNavigationStateChange={(nav) => {
-            // Deployment protection (e.g. Vercel) redirects to a login page on another host
-            if (nav.url && !nav.url.startsWith(webBase) && /login|sso|auth/i.test(nav.url)) setFailure({ redirectedTo: nav.url });
+            // The API server may redirect to the website (fine), but deployment protection
+            // (e.g. Vercel) sends the WebView to a login page instead
+            if (nav.url && /vercel\.com\/(login|sso)|\/sso-api|\/login(\?|$)/i.test(nav.url)) setFailure({ redirectedTo: nav.url });
           }}
         />
       )}

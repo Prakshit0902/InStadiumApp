@@ -4,14 +4,13 @@ import { useAuth } from '@clerk/clerk-expo';
 /**
  * Helpers for the 3D venue guide and ticket wallet.
  *
- * These features live in the InStadium website (Next.js, repo InStadiumWeb):
- * the 3D viewer is its page /stadium/<id>/3d (shown in a WebView) and the
- * venue and ticket APIs are its /api routes.
+ * The app's API server (the Express backend on Render) serves the venue and
+ * ticket APIs, and redirects /stadium/<id>/3d to the website's 3D viewer,
+ * which is shown in a WebView. So by default everything goes through
+ * EXPO_PUBLIC_API_BASE_URL.
  *
- * EXPO_PUBLIC_WEB_BASE_URL points at that website. It is separate from
- * EXPO_PUBLIC_API_BASE_URL so the rest of the app can keep using another API
- * server (e.g. the Express backend on Render). If it is not set, the API base
- * URL is used for both.
+ * EXPO_PUBLIC_WEB_BASE_URL is optional: set it to send the 3D guide and the
+ * venue / ticket APIs straight to the website (InStadiumWeb) instead.
  */
 
 export function getApiBaseUrl() {

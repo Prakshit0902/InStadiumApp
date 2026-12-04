@@ -16,6 +16,8 @@ import qrRouter from './routes/qr.js';
 import sportsRouter from './routes/sports.js';
 import stadiumsRouter from './routes/stadiums.js';
 import visitsRouter from './routes/visits.js';
+import venue3dRouter from './routes/venue3d.js';
+import ticketsRouter from './routes/tickets.js';
 
 const app = express();
 
@@ -44,7 +46,9 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'instadium-rn-backend' });
 });
 
+app.use('/api/stadiums', venue3dRouter); // /:id/layout, /:id/directions, /:id/crowd, /:id/facility-route
 app.use('/api/stadiums', stadiumsRouter);
+app.use('/api/tickets', ticketsRouter);
 app.use('/api/sports', sportsRouter);
 app.use('/api/players', playersRouter);
 app.use('/api/auth', authRouter);
@@ -56,6 +60,13 @@ app.use('/api/chat', chatRouter);
 app.use('/api/debug', debugRouter);
 app.use('/api/visits', visitsRouter);
 app.use('/api/client-portal', clientPortalRouter);
+
+// The 3D venue viewer is a page of the InStadium website (Next.js + WebGL).
+// The app opens it from this server, so redirect to the website's page.
+const webBaseUrl = (process.env.WEB_BASE_URL || 'https://instadium.vercel.app').replace(/\/$/, '');
+app.get('/stadium/:id/3d', (req, res) => {
+  res.redirect(302, `${webBaseUrl}${req.originalUrl}`);
+});
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Route not found' });
