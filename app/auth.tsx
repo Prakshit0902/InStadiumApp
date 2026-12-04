@@ -27,6 +27,42 @@ function showToast(message: string) {
   }
 }
 
+function extractErrorMessage(value: unknown) {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+
+  const target = value as Record<string, unknown>;
+
+  if (typeof target.message === 'string' && target.message.trim()) {
+    return target.message;
+  }
+
+  const errors = target.errors;
+  if (Array.isArray(errors) && errors.length > 0) {
+    const first = errors[0];
+    if (first && typeof first === 'object') {
+      const firstMessage = (first as Record<string, unknown>).message;
+      if (typeof firstMessage === 'string' && firstMessage.trim()) {
+        return firstMessage;
+      }
+    }
+  }
+
+  return null;
+}
+
+function stringifyStringArray(value: unknown) {
+  if (!Array.isArray(value)) {
+    return '';
+  }
+
+  return value
+    .map((entry) => (typeof entry === 'string' ? entry.trim() : ''))
+    .filter(Boolean)
+    .join(', ');
+}
+
 export default function AuthScreen() {
   const router = useRouter();
   const { initialized, isAuthenticated, user, signIn, signOut, signUp, refreshProfile, updateProfile } = useAuth();
@@ -132,31 +168,79 @@ export default function AuthScreen() {
         scheme: 'instadiumapp',
         path: ssoCallbackPath,
       });
+      console.warn(`[OAuth] startSSOFlow provider=${provider} redirectUrl=${redirectUrl}`);
       const result = await startSSOFlow({
         strategy: provider,
         redirectUrl,
       });
+      console.warn(
+        `[OAuth] startSSOFlow result createdSessionId=${Boolean(result.createdSessionId)} setActive=${Boolean(
+          result.setActive
+        )} authSessionType=${result.authSessionResult?.type || 'none'} signInStatus=${result.signIn?.status || 'none'} signUpStatus=${
+          result.signUp?.status || 'none'
+        }`
+      );
 
       if (result.createdSessionId && result.setActive) {
+        console.warn('[OAuth] setActive start');
         await result.setActive({ session: result.createdSessionId });
+        console.warn('[OAuth] setActive complete');
         const profile = await refreshProfile();
-        setMessage(profile.ok ? 'Signed in successfully.' : 'Signed in, but backend profile refresh failed.');
-        if (profile.ok) {
-          showToast(`Hello, ${profileGreetingName}`);
-          router.replace('/');
-        }
+        console.warn(`[OAuth] refreshProfile ok=${profile.ok} message=${profile.message || 'none'}`);
+        setMessage(profile.ok ? 'Signed in successfully.' : 'Signed in. Backend profile refresh failed.');
+        showToast(`Hello, ${profileGreetingName}`);
+        router.replace('/');
+        return;
+      }
+
+      const signInStatus = result.signIn?.status;
+      const signUpStatus = result.signUp?.status;
+
+      if (signUpStatus === 'missing_requirements') {
+        const missingFields = stringifyStringArray((result.signUp as unknown as Record<string, unknown>)?.missingFields);
+        const unverifiedFields = stringifyStringArray(
+          (result.signUp as unknown as Record<string, unknown>)?.unverifiedFields
+        );
+        const details = [
+          missingFields ? `missing fields: ${missingFields}` : '',
+          unverifiedFields ? `unverified fields: ${unverifiedFields}` : '',
+        ]
+          .filter(Boolean)
+          .join(' | ');
+
+        setMessage(
+          details
+            ? `OAuth returned missing requirements in Clerk (${details}).`
+            : 'OAuth returned missing requirements in Clerk. Check Sign-up settings in Clerk Dashboard.'
+        );
+        return;
+      }
+
+      if (signInStatus && signInStatus !== 'complete') {
+        setMessage(`OAuth sign-in did not finish in Clerk (status: ${signInStatus}).`);
+        return;
+      }
+
+      if (signUpStatus && signUpStatus !== 'complete') {
+        setMessage(`OAuth sign-up did not finish in Clerk (status: ${signUpStatus}).`);
         return;
       }
 
       const authResultType = result.authSessionResult?.type;
       if (authResultType === 'cancel' || authResultType === 'dismiss') {
+        console.warn(`[OAuth] auth session ended with type=${authResultType}`);
         setMessage('Sign in was cancelled before completion.');
         return;
       }
 
-      setMessage(`SSO callback did not complete. Add this redirect URL in Clerk allowed redirects: ${redirectUrl}`);
-    } catch {
-      setMessage('Unable to complete Clerk OAuth sign in.');
+      console.warn(`[OAuth] callback returned without session authSessionType=${authResultType || 'none'}`);
+      setMessage(`OAuth callback returned without a session (auth result: ${authResultType || 'unknown'}).`);
+    } catch (error) {
+      const errorMessage = extractErrorMessage(error);
+      console.error(
+        `[OAuth] Unable to complete Clerk OAuth sign in error=${errorMessage || 'unknown'} raw=${JSON.stringify(error)}`
+      );
+      setMessage(errorMessage ? `Unable to complete Clerk OAuth sign in: ${errorMessage}` : 'Unable to complete Clerk OAuth sign in.');
     } finally {
       setSubmitting(false);
     }
@@ -270,6 +354,9 @@ export default function AuthScreen() {
               disabled={submitting}>
               <Text style={[styles.buttonText, styles.secondaryButtonText]}>Continue with GitHub</Text>
             </Pressable>
+
+            {/* Required by Clerk for sign-up-capable custom flows when bot protection is enabled. */}
+            <View nativeID="clerk-captcha" />
 
             <Text style={styles.orText}>or use email</Text>
 

@@ -18,18 +18,22 @@ export default function SsoCallbackScreen() {
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
     async function completeAuthRedirect() {
+      console.warn(`[sso-callback] state initialized=${initialized} isAuthenticated=${isAuthenticated}`);
       if (!initialized) {
         return;
       }
 
       if (isAuthenticated) {
+        console.warn('[sso-callback] authenticated, refreshing profile');
         const profile = await refreshProfile();
+        console.warn(`[sso-callback] refreshProfile ok=${profile.ok} message=${profile.message || 'none'}`);
         const name = user?.name?.trim() || user?.email?.split('@')[0]?.trim() || 'User';
         if (!profile.ok) {
           showToast('Signed in, but profile sync failed.');
         }
         showToast(`Hello, ${name}`);
         if (!cancelled) {
+          console.warn('[sso-callback] redirecting to home');
           router.replace('/');
         }
         return;
@@ -38,6 +42,7 @@ export default function SsoCallbackScreen() {
       // Session hydration can lag briefly after deep-link return.
       fallbackTimer = setTimeout(() => {
         if (!cancelled) {
+          console.warn('[sso-callback] fallback redirect to /auth (not authenticated after wait)');
           showToast('Sign in did not complete. Please try again.');
           router.replace('/auth');
         }
