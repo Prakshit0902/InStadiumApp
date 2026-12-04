@@ -5,7 +5,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import { landingColors, landingFonts } from '@/components/landing/theme';
-import { getApiBaseUrl, ticketFromParams, venue3dUrl } from '@/lib/venue';
+import { getWebBaseUrl, ticketFromParams, venue3dUrl } from '@/lib/venue';
 
 /**
  * 3D venue guide. The viewer is the web page /stadium/<id>/3d in embed mode,
@@ -17,7 +17,9 @@ export default function Venue3DScreen() {
   const params = useLocalSearchParams<Record<string, string>>();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  // Why the page could not be shown: HTTP status, a redirect away from the site, or a network error
+  const [failure, setFailure] = useState<{ status?: number; redirectedTo?: string; network?: string } | null>(null);
+  const failed = failure !== null;
   const [attempt, setAttempt] = useState(0);
 
   const url = useMemo(() => {
@@ -28,13 +30,14 @@ export default function Venue3DScreen() {
 
   const title = params.title ? `${params.title} · 3D` : '3D Venue Guide';
 
-  if (!getApiBaseUrl()) {
+  const webBase = getWebBaseUrl();
+  if (!webBase) {
     return (
       <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.center}>
         <Stack.Screen options={{ title }} />
         <Ionicons name="cloud-offline-outline" size={28} color={landingColors.rose} />
         <Text style={styles.stateTitle}>Server not configured</Text>
-        <Text style={styles.stateText}>Set EXPO_PUBLIC_API_BASE_URL to the InStadium web server to open the 3D guide.</Text>
+        <Text style={styles.stateText}>Set EXPO_PUBLIC_WEB_BASE_URL to the InStadium website to open the 3D guide.</Text>
       </SafeAreaView>
     );
   }
@@ -46,12 +49,23 @@ export default function Venue3DScreen() {
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={28} color={landingColors.rose} />
           <Text style={styles.stateTitle}>Couldn&apos;t load the 3D guide</Text>
-          <Text style={styles.stateText}>Check that the InStadium web server is running and reachable from this device.</Text>
+          <Text style={styles.stateText}>
+            {failure?.status === 404
+              ? 'This server does not have the 3D guide (HTTP 404). It is served by the InStadium website: set EXPO_PUBLIC_WEB_BASE_URL to a website deployment that includes it.'
+              : failure?.redirectedTo
+                ? 'The website asked for a login, so the deployment is protected. Use the public production URL, or turn off deployment protection for previews.'
+                : failure?.status
+                  ? `The website returned an error (HTTP ${failure.status}). Try again in a moment.`
+                  : 'The website could not be reached. Check the internet connection and EXPO_PUBLIC_WEB_BASE_URL.'}
+          </Text>
+          <Text style={styles.urlText} numberOfLines={2}>
+            {url}
+          </Text>
           <View style={styles.row}>
             <Pressable
               style={styles.button}
               onPress={() => {
-                setFailed(false);
+                setFailure(null);
                 setLoading(true);
                 setAttempt((a) => a + 1);
               }}>
@@ -72,8 +86,12 @@ export default function Venue3DScreen() {
           domStorageEnabled
           setSupportMultipleWindows={false}
           onLoadEnd={() => setLoading(false)}
-          onError={() => setFailed(true)}
-          onHttpError={() => setFailed(true)}
+          onError={(e) => setFailure({ network: e.nativeEvent.description })}
+          onHttpError={(e) => setFailure({ status: e.nativeEvent.statusCode })}
+          onNavigationStateChange={(nav) => {
+            // Deployment protection (e.g. Vercel) redirects to a login page on another host
+            if (nav.url && !nav.url.startsWith(webBase) && /login|sso|auth/i.test(nav.url)) setFailure({ redirectedTo: nav.url });
+          }}
         />
       )}
       {loading && !failed && (
@@ -91,6 +109,7 @@ const styles = StyleSheet.create({
   web: { flex: 1, backgroundColor: landingColors.plum },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 10, backgroundColor: landingColors.blush },
   stateTitle: { fontFamily: landingFonts.serifMedium, fontSize: 22, color: landingColors.plum, textAlign: 'center' },
+  urlText: { fontFamily: landingFonts.sansRegular, fontSize: 10, color: landingColors.subtle, textAlign: 'center', marginTop: 4 },
   stateText: { fontFamily: landingFonts.sansRegular, fontSize: 13, color: landingColors.muted, textAlign: 'center', lineHeight: 19 },
   row: { flexDirection: 'row', gap: 10, marginTop: 8 },
   button: { backgroundColor: landingColors.plum, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 12 },

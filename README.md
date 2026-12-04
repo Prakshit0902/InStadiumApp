@@ -569,6 +569,15 @@ EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:3000   # Android emulator
 # or http://<your-laptop-ip>:3000 on a phone, or the deployed web URL
 ```
 
+If the rest of the app keeps using another API server (for example the Express backend on Render), point only the 3D guide and the venue / ticket APIs at the website:
+
+```bash
+EXPO_PUBLIC_API_BASE_URL=https://instadiumapp.onrender.com   # existing API
+EXPO_PUBLIC_WEB_BASE_URL=https://instadium.vercel.app        # 3D guide, /api/stadiums/:id/*, /api/tickets
+```
+
+`EXPO_PUBLIC_WEB_BASE_URL` must be a public deployment of InStadiumWeb that includes the 3D guide (a preview behind Vercel's login wall will not load in the WebView). `EXPO_PUBLIC_*` values are baked in when the JS bundle is built: restart Metro with `--clear` after changing them, and rebuild for release builds (EAS).
+
 The old Express server in `backend/` is superseded. Every route the app calls (`/api/stadiums`, `/api/sports`, `/api/players`, `/api/qr/resolve`, `/api/chat`, `/api/auth/me`, `/api/visits`, `/api/inquiries`) is served by InStadiumWeb. `npm run backend:dev` still works if you need it for comparison.
 
 `react-native-webview` is a native module, so rebuild the dev client once after pulling (`npx expo run:android` / `npx expo run:ios`, or an EAS development build).

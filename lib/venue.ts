@@ -4,14 +4,42 @@ import { useAuth } from '@clerk/clerk-expo';
 /**
  * Helpers for the 3D venue guide and ticket wallet.
  *
- * The app and the website share one backend: the Next.js API in InStadiumWeb.
- * EXPO_PUBLIC_API_BASE_URL points at it, and the 3D viewer itself is the web
- * page /stadium/<id>/3d shown in a WebView.
+ * These features live in the InStadium website (Next.js, repo InStadiumWeb):
+ * the 3D viewer is its page /stadium/<id>/3d (shown in a WebView) and the
+ * venue and ticket APIs are its /api routes.
+ *
+ * EXPO_PUBLIC_WEB_BASE_URL points at that website. It is separate from
+ * EXPO_PUBLIC_API_BASE_URL so the rest of the app can keep using another API
+ * server (e.g. the Express backend on Render). If it is not set, the API base
+ * URL is used for both.
  */
 
 export function getApiBaseUrl() {
   const base = process.env.EXPO_PUBLIC_API_BASE_URL;
   return base ? base.replace(/\/$/, '') : '';
+}
+
+/** Base URL of the InStadium website that serves the 3D guide and the venue/ticket APIs */
+export function getWebBaseUrl() {
+  const base = process.env.EXPO_PUBLIC_WEB_BASE_URL || process.env.EXPO_PUBLIC_API_BASE_URL;
+  return base ? base.replace(/\/$/, '') : '';
+}
+
+const MISSING_WEB_URL = 'Set EXPO_PUBLIC_WEB_BASE_URL to the InStadium website URL.';
+
+/**
+ * Parses a JSON response from the website, with clear errors when the URL is
+ * wrong (404) or the deployment sits behind a login page (HTML instead of JSON).
+ */
+async function readJson<T>(response: Response): Promise<T> {
+  const type = response.headers.get('content-type') ?? '';
+  if (!type.includes('application/json')) {
+    if (response.status === 404) throw new Error('This server does not have the 3D venue features. Check EXPO_PUBLIC_WEB_BASE_URL.');
+    throw new Error('The website did not return data (it may be behind a login). Check EXPO_PUBLIC_WEB_BASE_URL.');
+  }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error((body as { error?: string }).error || `Request failed (${response.status})`);
+  return body as T;
 }
 
 export type SeatRef = {
@@ -77,7 +105,7 @@ export function venue3dUrl(stadiumId: string, seat?: SeatRef | null, autoplay?: 
   const parts = ['embed=1'];
   if (seat) parts.push(seatQuery(seat));
   if (autoplay) parts.push(`autoplay=${autoplay}`);
-  return `${getApiBaseUrl()}/stadium/${encodeURIComponent(stadiumId)}/3d?${parts.join('&')}`;
+  return `${getWebBaseUrl()}/stadium/${encodeURIComponent(stadiumId)}/3d?${parts.join('&')}`;
 }
 
 export type TicketLink = SeatRef & { stadiumId: string; matchTitle?: string; matchDate?: string };
@@ -125,29 +153,25 @@ export function useAuthedFetch() {
   const { getToken } = useAuth();
   return useCallback(
     async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
-      const base = getApiBaseUrl();
-      if (!base) throw new Error('Set EXPO_PUBLIC_API_BASE_URL to the InStadium web server.');
+      const base = getWebBaseUrl();
+      if (!base) throw new Error(MISSING_WEB_URL);
       const token = await getToken();
       if (!token) throw new Error('Please sign in first.');
       const response = await fetch(`${base}${path}`, {
         ...init,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
       });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error((body as { error?: string }).error || `Request failed (${response.status})`);
-      return body as T;
+      return readJson<T>(response);
     },
     [getToken]
   );
 }
 
 export async function getJson<T>(path: string): Promise<T> {
-  const base = getApiBaseUrl();
-  if (!base) throw new Error('Set EXPO_PUBLIC_API_BASE_URL to the InStadium web server.');
+  const base = getWebBaseUrl();
+  if (!base) throw new Error(MISSING_WEB_URL);
   const response = await fetch(`${base}${path}`);
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error((body as { error?: string }).error || `Request failed (${response.status})`);
-  return body as T;
+  return readJson<T>(response);
 }
 
 export function formatMatchDate(value: string | null | undefined) {
