@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { sql } from '../lib/db.js';
-import { requireClerkAdmin, requireClerkAuth } from '../lib/clerk-auth.js';
+import { requireAdmin, requireAuth } from '../lib/auth.js';
 
 const router = Router();
 
@@ -33,7 +33,7 @@ router.get('/', async (_req, res) => {
   }
 });
 
-router.post('/', requireClerkAuth, requireClerkAdmin, async (req, res) => {
+router.post('/', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { title, slug, description, date, location, category, status, featured, client_name, testimonial } =
       req.body ?? {};
@@ -84,7 +84,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-router.put('/:id', requireClerkAuth, requireClerkAdmin, async (req, res) => {
+router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { title, slug, description, date, location, category, status, featured, client_name, testimonial } =
       req.body ?? {};
@@ -117,7 +117,7 @@ router.put('/:id', requireClerkAuth, requireClerkAdmin, async (req, res) => {
   }
 });
 
-router.delete('/:id', requireClerkAuth, requireClerkAdmin, async (req, res) => {
+router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     await sql`DELETE FROM events WHERE id = ${req.params.id}`;
     res.json({ success: true });

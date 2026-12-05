@@ -38,7 +38,7 @@ flowchart TB
       mobile[InStadium Mobile App\nExpo + React Native]
       backend[InStadium Backend API\nExpress + TypeScript]
       db[(Neon Postgres)]
-      auth[Clerk Auth]
+      auth[Email + Password Auth]
       maps[Location Services]
       qr[QR Generation / Scan Flows]
       ai[AI Chat Services]
@@ -79,7 +79,7 @@ flowchart LR
       subgraph Data + Integrations
          prisma[Prisma Client]
          neon[(Neon Postgres)]
-         clerk[Clerk]
+         authsvc[Auth: scrypt + JWT]
          ext[Location / QR / AI Integrations]
       end
 
@@ -89,7 +89,7 @@ flowchart LR
       server --> routes
       routes --> prisma
       prisma --> neon
-      routes --> clerk
+      routes --> authsvc
       routes --> ext
 ```
 
@@ -119,7 +119,7 @@ mindmap
                   Stadium Q and A
                   Matchday Assistance
             Access
-                  Clerk Sign In and Sign Up
+                  Email Sign In and Sign Up
                   Authenticated Endpoints
                   Client Portal
             Entry Points
@@ -140,7 +140,6 @@ sequenceDiagram
       participant U as User
       participant A as Mobile App
       participant B as Backend API
-      participant C as Clerk
       participant D as Database
 
       U->>A: Open app and browse stadium content
@@ -150,11 +149,12 @@ sequenceDiagram
       B-->>A: JSON response
 
       U->>A: Sign in for protected features
-      A->>C: Authenticate user
-      C-->>A: Session token
+      A->>B: POST /api/auth/login (email, password)
+      B->>D: Find user, check scrypt password hash
+      D-->>B: User record
+      B-->>A: Signed session token (JWT)
       A->>B: GET /api/auth/me (Bearer token)
-      B->>C: Verify token claims
-      C-->>B: Token valid
+      B->>B: Verify token signature and expiry
       B-->>A: Authorized profile data
 ```
 
@@ -202,7 +202,7 @@ flowchart TB
       D2[(D2 User and Access Data)]
       D3[(D3 QR Mappings)]
 
-      E1[Clerk]
+      E1[Token Signing (JWT)]
       E2[Location Services]
       E3[AI Service]
 
@@ -335,12 +335,10 @@ sequenceDiagram
       participant U as User
       participant A as Mobile App
       participant B as Backend
-      participant C as Clerk
       participant D as Client Context Store
 
       U->>A: Open client portal area
-      A->>C: Ensure session token is active
-      C-->>A: Bearer token
+      A->>A: Read saved session token (SecureStore)
       A->>B: GET /api/client-portal/{clientId}
       B->>D: Load client-scoped data
       D-->>B: Portal payload
@@ -403,7 +401,7 @@ flowchart LR
       C --> DB
       D --> EXT[AI/Integration Services]
       E --> DB
-      G --> AUTH[Clerk Verification]
+      G --> AUTH[Token Verification]
       K --> DB
       L --> DB
       M --> DB
@@ -433,7 +431,7 @@ flowchart TB
 
       subgraph Managed Services
          PG[(Neon Postgres)]
-         CK[Clerk]
+         CK[Auth API]
          EXT[Location + AI + QR Integrations]
       end
 
@@ -490,7 +488,7 @@ Detailed technical internals can be expanded in the reserved appendices below.
 - Backend API: Node.js, Express, TypeScript
 - Data Access: Prisma Client with PostgreSQL adapter
 - Primary Database: Neon Postgres
-- Identity and Access: Clerk tokens and claim verification
+- Identity and Access: email + password accounts in Postgres (scrypt hashes), signed JWT session tokens
 - Integrations: Location providers, QR workflows, AI-assisted chat path, BookMyShow deep-link ticket booking
 
 ### 17.2 Service Responsibility Model
@@ -516,7 +514,7 @@ Detailed technical internals can be expanded in the reserved appendices below.
 
 ### 17.5 Security and Access Posture
 
-- Protected routes require bearer-token validation via Clerk-backed claims
+- Protected routes require a valid bearer token signed by the backend (AUTH_JWT_SECRET)
 - Public routes remain open only for safe read-oriented discovery capabilities
 - Role and admin constraints are applied through configured allow-lists where required
 - CORS and secure headers are enforced at API boundary level

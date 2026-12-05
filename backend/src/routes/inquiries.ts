@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { sql } from '../lib/db.js';
-import { requireClerkAdmin, requireClerkAuth } from '../lib/clerk-auth.js';
+import { requireAdmin, requireAuth } from '../lib/auth.js';
 
 const router = Router();
 
-router.get('/', requireClerkAuth, requireClerkAdmin, async (_req, res) => {
+router.get('/', requireAuth, requireAdmin, async (_req, res) => {
   try {
     const inquiries = await sql`
       SELECT * FROM inquiries
@@ -36,7 +36,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-router.put('/:id', requireClerkAuth, requireClerkAdmin, async (req, res) => {
+router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { status } = req.body ?? {};
 

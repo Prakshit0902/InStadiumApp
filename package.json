@@ -14,7 +14,6 @@
     "backend:start": "npm --prefix backend run start"
   },
   "dependencies": {
-    "@clerk/clerk-expo": "^2.13.10",
     "@expo-google-fonts/montserrat": "^0.4.2",
     "@expo-google-fonts/playfair-display": "^0.4.2",
     "@expo/vector-icons": "^15.0.3",

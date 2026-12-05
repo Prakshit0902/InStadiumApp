@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { sql } from '../lib/db.js';
-import { requireClerkAdmin, requireClerkAuth } from '../lib/clerk-auth.js';
+import { requireAdmin, requireAuth } from '../lib/auth.js';
 
 const router = Router();
 
@@ -26,7 +26,7 @@ router.get('/', async (_req, res) => {
   }
 });
 
-router.post('/', requireClerkAuth, requireClerkAdmin, async (req, res) => {
+router.post('/', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { publication, headline, url, logo_url, published_date, featured } = req.body ?? {};
 

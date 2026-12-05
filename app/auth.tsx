@@ -12,9 +12,7 @@ import {
   ToastAndroid,
   View,
 } from 'react-native';
-import * as AuthSession from 'expo-auth-session';
 import { useRouter } from 'expo-router';
-import { useSSO } from '@clerk/clerk-expo';
 import { useAuth } from '@/hooks/use-auth';
 import { GridLoader } from '@/components/ui/GridLoader';
 import { landingColors } from '@/components/landing/theme';
@@ -30,7 +28,6 @@ function showToast(message: string) {
 export default function AuthScreen() {
   const router = useRouter();
   const { initialized, isAuthenticated, user, signIn, signOut, signUp, refreshProfile, updateProfile } = useAuth();
-  const { startSSOFlow } = useSSO();
   const profileGreetingName = useMemo(() => {
     const name = user?.name?.trim();
     if (name) {
@@ -94,10 +91,8 @@ export default function AuthScreen() {
       setMessage(mode === 'sign-in' ? 'Signed in successfully.' : 'Account created successfully.');
     }
 
-    if (mode === 'sign-in') {
-      showToast(`Hello, ${profileGreetingName}`);
-      router.replace('/');
-    }
+    showToast(mode === 'sign-up' ? `Welcome, ${name.trim().split(/\s+/)[0]}` : 'Signed in');
+    router.replace('/');
   }
 
   async function onRefreshProfile() {
@@ -111,7 +106,7 @@ export default function AuthScreen() {
       return;
     }
 
-    setMessage('Profile refreshed from backend.');
+    setMessage('Profile refreshed.');
   }
 
   async function onSignOut() {
@@ -120,46 +115,6 @@ export default function AuthScreen() {
     await signOut();
     setSubmitting(false);
     setMessage('Signed out.');
-  }
-
-  async function onContinueWithProvider(provider: 'oauth_google' | 'oauth_github') {
-    setSubmitting(true);
-    setMessage(null);
-
-    try {
-      const ssoCallbackPath = 'sso-callback';
-      const redirectUrl = AuthSession.makeRedirectUri({
-        scheme: 'instadiumapp',
-        path: ssoCallbackPath,
-      });
-      const result = await startSSOFlow({
-        strategy: provider,
-        redirectUrl,
-      });
-
-      if (result.createdSessionId && result.setActive) {
-        await result.setActive({ session: result.createdSessionId });
-        const profile = await refreshProfile();
-        setMessage(profile.ok ? 'Signed in successfully.' : 'Signed in, but backend profile refresh failed.');
-        if (profile.ok) {
-          showToast(`Hello, ${profileGreetingName}`);
-          router.replace('/');
-        }
-        return;
-      }
-
-      const authResultType = result.authSessionResult?.type;
-      if (authResultType === 'cancel' || authResultType === 'dismiss') {
-        setMessage('Sign in was cancelled before completion.');
-        return;
-      }
-
-      setMessage(`SSO callback did not complete. Add this redirect URL in Clerk allowed redirects: ${redirectUrl}`);
-    } catch {
-      setMessage('Unable to complete Clerk OAuth sign in.');
-    } finally {
-      setSubmitting(false);
-    }
   }
 
   async function onSaveProfile() {
@@ -180,12 +135,12 @@ export default function AuthScreen() {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
-          <Text style={styles.kicker}>Clerk Auth</Text>
+          <Text style={styles.kicker}>InStadium Account</Text>
           <Text style={styles.title}>{isAuthenticated ? `Hello, ${profileGreetingName}` : title}</Text>
           <Text style={styles.subtitle}>
             {isAuthenticated
-              ? 'Your token is active for protected backend routes.'
-                : 'Sign in with Clerk to access protected routes.'}
+              ? 'You are signed in. Your tickets and visits are saved to your account.'
+              : 'Sign in or create an account with your email and password.'}
           </Text>
         </View>
 
@@ -228,7 +183,7 @@ export default function AuthScreen() {
               placeholderTextColor="rgba(27, 23, 23, 0.45)"
             />
 
-            <Text style={styles.infoText}>User ID: {user?.sub || 'Not available'}</Text>
+            <Text style={styles.infoText}>Account ID: {user?.id || 'Not available'}</Text>
             <Text style={[styles.infoText, { fontWeight: '700', marginTop: 4, color: '#810000' }]}>
               Stadium Visits: {user?.visitCount ?? 0}
             </Text>
@@ -255,24 +210,6 @@ export default function AuthScreen() {
           </View>
         ) : (
           <View style={styles.card}>
-            <Text style={styles.socialTitle}>Continue with Clerk</Text>
-
-            <Pressable
-              style={[styles.button, styles.secondaryButton]}
-              onPress={() => onContinueWithProvider('oauth_google')}
-              disabled={submitting}>
-              <Text style={[styles.buttonText, styles.secondaryButtonText]}>Continue with Google</Text>
-            </Pressable>
-
-            <Pressable
-              style={[styles.button, styles.secondaryButton]}
-              onPress={() => onContinueWithProvider('oauth_github')}
-              disabled={submitting}>
-              <Text style={[styles.buttonText, styles.secondaryButtonText]}>Continue with GitHub</Text>
-            </Pressable>
-
-            <Text style={styles.orText}>or use email</Text>
-
             <View style={styles.modeRow}>
               <Pressable
                 onPress={() => setMode('sign-in')}
@@ -313,7 +250,7 @@ export default function AuthScreen() {
               style={styles.input}
               secureTextEntry
               autoCapitalize="none"
-              placeholder="Password"
+              placeholder={mode === 'sign-up' ? 'Password (at least 8 characters)' : 'Password'}
               placeholderTextColor="rgba(27, 23, 23, 0.45)"
             />
 
@@ -382,19 +319,6 @@ const styles = StyleSheet.create({
     color: '#281f1f',
     fontSize: 18,
     fontWeight: '700',
-  },
-  socialTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1b1717',
-    marginBottom: 8,
-  },
-  orText: {
-    textAlign: 'center',
-    color: '#6f6f79',
-    marginBottom: 12,
-    marginTop: 2,
-    fontWeight: '600',
   },
   avatar: {
     width: 80,

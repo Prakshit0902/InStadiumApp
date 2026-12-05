@@ -5,11 +5,8 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
-import * as WebBrowser from 'expo-web-browser';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import 'react-native-reanimated';
-import { ClerkProvider } from '@clerk/clerk-expo';
-import { tokenCache } from '@/lib/token-cache';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Montserrat_400Regular,
@@ -46,7 +43,6 @@ Notifications.setNotificationHandler({
   }),
 });
 
-WebBrowser.maybeCompleteAuthSession();
 
 function InStadiumHeader({ navigation, options, route, back }: NativeStackHeaderProps) {
   const insets = useSafeAreaInsets();
@@ -81,7 +77,6 @@ function InStadiumHeader({ navigation, options, route, back }: NativeStackHeader
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
-  const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim() || '';
   const [loaded] = useFonts({
     Montserrat_400Regular,
     Montserrat_500Medium,
@@ -101,37 +96,34 @@ export default function RootLayout() {
   }
 
   return (
-    <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-      <AuthProvider>
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <Stack
-            screenOptions={{
-              headerBackTitleVisible: false,
-              headerBackButtonDisplayMode: 'minimal',
-              header: (props) => <InStadiumHeader {...props} />,
-              animation: 'slide_from_right',
-              contentStyle: { backgroundColor: landingColors.blush },
-            }}>
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen name="scan" options={{ title: 'Scan Stadium QR' }} />
-            <Stack.Screen name="auth" options={{ title: 'Account' }} />
-            <Stack.Screen name="sso-callback" options={{ headerShown: false }} />
-            <Stack.Screen name="sport/[id]" options={{ headerShown: true, title: 'Sport' }} />
-            <Stack.Screen name="stadium/[id]" options={{ headerShown: true, title: 'Stadium' }} />
-            <Stack.Screen name="player/[id]" options={{ headerShown: true, title: 'Player' }} />
-            <Stack.Screen name="portfolio" options={{ headerShown: true, title: 'Portfolio' }} />
-            <Stack.Screen name="press-media" options={{ headerShown: true, title: 'Press and Media' }} />
-            <Stack.Screen name="inquiries" options={{ headerShown: true, title: 'Inquiries' }} />
-            <Stack.Screen name="search-stadium" options={{ headerShown: true, title: 'Search Stadium' }} />
-            <Stack.Screen name="venue-3d/[id]" options={{ headerShown: true, title: '3D Venue Guide' }} />
-            <Stack.Screen name="add-ticket" options={{ headerShown: true, title: 'Add Ticket' }} />
-            <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-          </Stack>
-          <FloatingChatbot />
-          <StatusBar style="auto" />
-        </ThemeProvider>
-      </AuthProvider>
-    </ClerkProvider>
+    <AuthProvider>
+      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+        <Stack
+          screenOptions={{
+            headerBackTitleVisible: false,
+            headerBackButtonDisplayMode: 'minimal',
+            header: (props) => <InStadiumHeader {...props} />,
+            animation: 'slide_from_right',
+            contentStyle: { backgroundColor: landingColors.blush },
+          }}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="scan" options={{ title: 'Scan Stadium QR' }} />
+          <Stack.Screen name="auth" options={{ title: 'Account' }} />
+          <Stack.Screen name="sport/[id]" options={{ headerShown: true, title: 'Sport' }} />
+          <Stack.Screen name="stadium/[id]" options={{ headerShown: true, title: 'Stadium' }} />
+          <Stack.Screen name="player/[id]" options={{ headerShown: true, title: 'Player' }} />
+          <Stack.Screen name="portfolio" options={{ headerShown: true, title: 'Portfolio' }} />
+          <Stack.Screen name="press-media" options={{ headerShown: true, title: 'Press and Media' }} />
+          <Stack.Screen name="inquiries" options={{ headerShown: true, title: 'Inquiries' }} />
+          <Stack.Screen name="search-stadium" options={{ headerShown: true, title: 'Search Stadium' }} />
+          <Stack.Screen name="venue-3d/[id]" options={{ headerShown: true, title: '3D Venue Guide' }} />
+          <Stack.Screen name="add-ticket" options={{ headerShown: true, title: 'Add Ticket' }} />
+          <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+        </Stack>
+        <FloatingChatbot />
+        <StatusBar style="auto" />
+      </ThemeProvider>
+    </AuthProvider>
   );
 }
 

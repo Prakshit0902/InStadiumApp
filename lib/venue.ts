@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useAuth } from '@clerk/clerk-expo';
+import { useAuth } from '@/hooks/use-auth';
 
 /**
  * Helpers for the 3D venue guide and ticket wallet.
@@ -147,7 +147,7 @@ export function ticketFromParams(q: Record<string, string | string[] | undefined
   return { stadiumId, stand, level, block: block.toUpperCase(), row, seat, matchTitle: get('match') || undefined, matchDate: get('date') || undefined };
 }
 
-/** fetch() against the shared backend with the signed-in user's Clerk token */
+/** fetch() against the shared backend with the signed-in user's session token */
 export function useAuthedFetch() {
   const { getToken } = useAuth();
   return useCallback(

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { getClerkAuthContext, requireClerkAuth } from '../lib/clerk-auth.js';
+import { getAuth, requireAuth } from '../lib/auth.js';
 import { generateLayout, locateSeat } from '../lib/venue3d/geometry.js';
 import { resolveVenueSpec } from '../lib/venue3d/resolve.js';
 
@@ -9,8 +9,10 @@ import { resolveVenueSpec } from '../lib/venue3d/resolve.js';
 const router = Router();
 const stadiumSelect = { select: { id: true, name: true, city: true } } as const;
 
-async function currentUserId(clerkId: string) {
-  const user = await prisma.user.findUnique({ where: { clerkId }, select: { id: true } });
+/** The signed-in user's id, if the account still exists */
+async function currentUserId(req: Parameters<typeof getAuth>[0]) {
+  const id = getAuth(req)?.userId;
+  const user = id ? await prisma.user.findUnique({ where: { id }, select: { id: true } }) : null;
   return user?.id ?? null;
 }
 
@@ -24,14 +26,9 @@ async function withStandNames<T extends { stadiumId: string; stand: string }>(ti
   return tickets.map((t) => ({ ...t, standName: names.get(t.stadiumId)?.get(t.stand) ?? t.stand }));
 }
 
-function clerkIdOf(req: Parameters<typeof getClerkAuthContext>[0]) {
-  const auth = getClerkAuthContext(req);
-  return auth && typeof auth.payload.sub === 'string' ? auth.payload.sub : '';
-}
-
-router.get('/', requireClerkAuth, async (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
-    const userId = await currentUserId(clerkIdOf(req));
+    const userId = await currentUserId(req);
     if (!userId) return res.status(404).json({ error: 'User record not found. Try logging in again.' });
     const tickets = await prisma.ticket.findMany({
       where: { userId },
@@ -46,7 +43,7 @@ router.get('/', requireClerkAuth, async (req, res) => {
 });
 
 /** Body: { stadiumId, matchTitle, matchDate?, stand, level, block, row, seat, source? } */
-router.post('/', requireClerkAuth, async (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
   const body = req.body ?? {};
   const stadiumId = typeof body.stadiumId === 'string' ? body.stadiumId : '';
   const matchTitle = typeof body.matchTitle === 'string' && body.matchTitle.trim() ? body.matchTitle.trim().slice(0, 120) : '';
@@ -66,7 +63,7 @@ router.post('/', requireClerkAuth, async (req, res) => {
   }
 
   try {
-    const userId = await currentUserId(clerkIdOf(req));
+    const userId = await currentUserId(req);
     if (!userId) return res.status(404).json({ error: 'User record not found. Try logging in again.' });
 
     const exists = await prisma.stadium.findUnique({ where: { id: stadiumId }, select: { id: true } });
@@ -91,9 +88,9 @@ router.post('/', requireClerkAuth, async (req, res) => {
   }
 });
 
-router.get('/:id', requireClerkAuth, async (req, res) => {
+router.get('/:id', requireAuth, async (req, res) => {
   try {
-    const userId = await currentUserId(clerkIdOf(req));
+    const userId = await currentUserId(req);
     const ticket = userId
       ? await prisma.ticket.findFirst({ where: { id: req.params.id, userId }, include: { stadium: stadiumSelect } })
       : null;
@@ -106,9 +103,9 @@ router.get('/:id', requireClerkAuth, async (req, res) => {
   }
 });
 
-router.delete('/:id', requireClerkAuth, async (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
-    const userId = await currentUserId(clerkIdOf(req));
+    const userId = await currentUserId(req);
     const { count } = userId ? await prisma.ticket.deleteMany({ where: { id: req.params.id, userId } }) : { count: 0 };
     if (count === 0) return res.status(404).json({ error: 'Ticket not found' });
     return res.json({ ok: true });

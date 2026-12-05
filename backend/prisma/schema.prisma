@@ -8,7 +8,11 @@ datasource db {
 
 model User {
   id        String   @id @default(cuid())
-  clerkId   String   @unique
+  /// Unique account key. The column is named "clerkId" because the website (same
+  /// database) stores its sign-in provider's user id there; app accounts use "app_<uuid>".
+  authKey      String   @unique @map("clerkId")
+  /// scrypt hash for email + password sign-in (see src/lib/auth.ts)
+  passwordHash String?
   email     String?
   name      String?
   imageUrl  String?

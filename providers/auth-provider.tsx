@@ -1,5 +1,11 @@
-import { useAuth as useClerkAuth, useSignIn, useSignUp, useUser } from '@clerk/clerk-expo';
-import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import * as SecureStore from 'expo-secure-store';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+/**
+ * Email + password sign-in against the app's own backend (accounts live in the
+ * User table of the app database). The session token is kept in SecureStore and
+ * sent as "Authorization: Bearer <token>".
+ */
 
 type AuthUser = {
   id: string | null;
@@ -33,317 +39,181 @@ type AuthContextValue = {
   refreshProfile: () => Promise<AuthActionResult>;
   updateProfile: (updates: ProfileUpdateInput) => Promise<AuthActionResult>;
   recordVisit: (stadiumId: string) => Promise<AuthActionResult>;
+  /** The current session token, or null when signed out */
+  getToken: () => Promise<string | null>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const TOKEN_KEY = 'instadium_session_token';
 
 function getApiBaseUrl() {
   const base = process.env.EXPO_PUBLIC_API_BASE_URL;
   return base ? base.replace(/\/$/, '') : '';
 }
 
-function extractErrorMessage(value: unknown) {
-  if (!value || typeof value !== 'object') {
+type ApiUser = { id: string; email: string | null; name: string | null; imageUrl: string | null; visitCount?: number };
+
+function toAuthUser(user: ApiUser): AuthUser {
+  return {
+    id: user.id,
+    sub: user.id,
+    email: user.email,
+    name: user.name,
+    imageUrl: user.imageUrl,
+    visitCount: user.visitCount ?? 0,
+    claims: null,
+  };
+}
+
+type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
+
+/** Calls the backend and returns its JSON, or an error message that can be shown to the user */
+async function api<T>(path: string, init: RequestInit = {}, token?: string | null): Promise<ApiResult<T>> {
+  const baseUrl = getApiBaseUrl();
+  if (!baseUrl) return { ok: false, status: 0, message: 'Missing EXPO_PUBLIC_API_BASE_URL in app env.' };
+  try {
+    const response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers ?? {}),
+      },
+    });
+    const body = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+    if (!response.ok || !body) {
+      return { ok: false, status: response.status, message: body?.error || `Request failed (${response.status}).` };
+    }
+    return { ok: true, data: body };
+  } catch {
+    return { ok: false, status: 0, message: 'Could not reach the server. Check your internet connection and try again.' };
+  }
+}
+
+async function readStoredToken() {
+  try {
+    return await SecureStore.getItemAsync(TOKEN_KEY);
+  } catch {
     return null;
   }
+}
 
-  const target = value as Record<string, unknown>;
-  const errors = target.errors;
-  if (Array.isArray(errors) && errors.length > 0) {
-    const first = errors[0];
-    if (first && typeof first === 'object') {
-      const firstMessage = (first as Record<string, unknown>).message;
-      if (typeof firstMessage === 'string' && firstMessage.trim()) {
-        return firstMessage;
-      }
-    }
+async function storeToken(value: string | null) {
+  try {
+    if (value) await SecureStore.setItemAsync(TOKEN_KEY, value);
+    else await SecureStore.deleteItemAsync(TOKEN_KEY);
+  } catch {
+    // SecureStore can be unavailable (e.g. web); the session then lasts until the app closes
   }
-
-  if (typeof target.error === 'string' && target.error.trim()) {
-    return target.error;
-  }
-
-  const message = target.message;
-  if (typeof message === 'string' && message.trim()) {
-    return message;
-  }
-
-  const nestedError = target.error;
-  if (nestedError && typeof nestedError === 'object') {
-    const nestedMessage = (nestedError as Record<string, unknown>).message;
-    if (typeof nestedMessage === 'string' && nestedMessage.trim()) {
-      return nestedMessage;
-    }
-  }
-
-  const upstream = target.upstream;
-  if (upstream && typeof upstream === 'object') {
-    const upstreamMessage = (upstream as Record<string, unknown>).message;
-    if (typeof upstreamMessage === 'string' && upstreamMessage.trim()) {
-      return upstreamMessage;
-    }
-
-    const upstreamError = (upstream as Record<string, unknown>).error;
-    if (upstreamError && typeof upstreamError === 'object') {
-      const upstreamNestedMessage = (upstreamError as Record<string, unknown>).message;
-      if (typeof upstreamNestedMessage === 'string' && upstreamNestedMessage.trim()) {
-        return upstreamNestedMessage;
-      }
-    }
-  }
-
-  return null;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { isLoaded: authLoaded, isSignedIn, getToken, signOut: clerkSignOut } = useClerkAuth();
-  const { isLoaded: userLoaded, user: clerkUser } = useUser();
-  const { isLoaded: signInLoaded, signIn: clerkSignIn, setActive: setSignInActive } = useSignIn();
-  const { isLoaded: signUpLoaded, signUp: clerkSignUp, setActive: setSignUpActive } = useSignUp();
-
+  const [initialized, setInitialized] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const tokenRef = useRef<string | null>(null);
 
-  const refreshProfile = useCallback(async (): Promise<AuthActionResult> => {
-    const baseUrl = getApiBaseUrl();
+  const applySession = useCallback(async (nextToken: string | null, user: ApiUser | null) => {
+    tokenRef.current = nextToken;
+    setToken(nextToken);
+    setCurrentUser(user ? toAuthUser(user) : null);
+    await storeToken(nextToken);
+  }, []);
 
-    if (!baseUrl) {
-      return { ok: false, message: 'Missing EXPO_PUBLIC_API_BASE_URL in app env.' };
-    }
-
-    if (!isSignedIn) {
-      setToken(null);
-      setCurrentUser(null);
-      return { ok: false, message: 'Please sign in first.' };
-    }
-
-    const currentToken = await getToken();
-    if (!currentToken) {
-      setToken(null);
-      setCurrentUser(null);
-      return { ok: false, message: 'No Clerk session token available.' };
-    }
-
-    try {
-      const response = await fetch(`${baseUrl}/api/auth/me`, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${currentToken}`,
-        },
-      });
-
-      if (!response.ok) {
-        if (response.status === 401) {
-          setToken(null);
-          setCurrentUser(null);
-        }
-
-        const fallbackMessage = `Profile request failed (${response.status}).`;
-        return { ok: false, message: fallbackMessage };
+  const refreshWith = useCallback(
+    async (sessionToken: string | null): Promise<AuthActionResult> => {
+      if (!sessionToken) return { ok: false, message: 'Please sign in first.' };
+      const result = await api<{ user: ApiUser }>('/api/auth/me', { method: 'GET' }, sessionToken);
+      if (!result.ok) {
+        // Only an invalid or expired session signs the user out; network errors keep it
+        if (result.status === 401) await applySession(null, null);
+        return { ok: false, message: result.message };
       }
-
-      const payload = (await response.json()) as {
-        user?: {
-          id?: string | null;
-          sub?: string | null;
-          email?: string | null;
-          name?: string | null;
-          visitCount?: number;
-          claims?: Record<string, unknown>;
-        };
-      };
-
-      setToken(currentToken);
-      const claimsImage =
-        (typeof payload.user?.claims?.image === 'string' ? payload.user.claims.image : null) ||
-        (typeof payload.user?.claims?.imageUrl === 'string' ? payload.user.claims.imageUrl : null) ||
-        (typeof payload.user?.claims?.picture === 'string' ? payload.user.claims.picture : null);
-      setCurrentUser({
-        id: payload.user?.id ?? null,
-        sub: payload.user?.sub ?? null,
-        email: payload.user?.email ?? null,
-        name: payload.user?.name ?? null,
-        imageUrl: claimsImage,
-        visitCount: payload.user?.visitCount ?? 0,
-        claims: payload.user?.claims ?? null,
-      });
-
+      setCurrentUser(toAuthUser(result.data.user));
       return { ok: true };
-    } catch {
-      return { ok: false, message: 'Failed to contact backend.' };
-    }
-  }, [getToken, isSignedIn]);
+    },
+    [applySession]
+  );
+
+  const refreshProfile = useCallback(() => refreshWith(tokenRef.current), [refreshWith]);
+
+  // Restore the saved session on launch
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const saved = await readStoredToken();
+      if (saved && !cancelled) {
+        tokenRef.current = saved;
+        setToken(saved);
+        await refreshWith(saved);
+      }
+      if (!cancelled) setInitialized(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshWith]);
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<AuthActionResult> => {
-      if (!signInLoaded || !authLoaded) {
-        return { ok: false, message: 'Auth is still loading. Please try again.' };
-      }
-
-      try {
-        const result = await clerkSignIn.create({
-          identifier: email,
-          password,
-        });
-
-        if (result.status !== 'complete' || !result.createdSessionId) {
-          return { ok: false, message: 'Sign in could not be completed.' };
-        }
-
-        await setSignInActive({ session: result.createdSessionId });
-        const profile = await refreshProfile();
-        if (!profile.ok) {
-          return { ok: false, message: 'Signed in, but backend authorization failed. Please try again.' };
-        }
-
-        return { ok: true };
-      } catch (error) {
-        return { ok: false, message: extractErrorMessage(error) || 'Sign in failed. Please try again.' };
-      }
+      const result = await api<{ token: string; user: ApiUser }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      if (!result.ok) return { ok: false, message: result.message };
+      await applySession(result.data.token, result.data.user);
+      return { ok: true };
     },
-    [authLoaded, clerkSignIn, refreshProfile, setSignInActive, signInLoaded]
+    [applySession]
   );
 
   const signUp = useCallback(
     async (name: string, email: string, password: string): Promise<AuthActionResult> => {
-      if (!signUpLoaded || !authLoaded) {
-        return { ok: false, message: 'Auth is still loading. Please try again.' };
-      }
-
-      const [firstName, ...rest] = name.trim().split(/\s+/);
-      const lastName = rest.length > 0 ? rest.join(' ') : undefined;
-
-      try {
-        const result = await clerkSignUp.create({
-          emailAddress: email,
-          password,
-          firstName: firstName || undefined,
-          lastName,
-        });
-
-        if (result.status === 'complete' && result.createdSessionId) {
-          await setSignUpActive({ session: result.createdSessionId });
-          const profile = await refreshProfile();
-          if (!profile.ok) {
-            return { ok: true, message: 'Account created. Please sign in again to continue.' };
-          }
-
-          return { ok: true };
-        }
-
-        return { ok: true, message: 'Account created. Complete Clerk verification to continue.' };
-      } catch (error) {
-        return { ok: false, message: extractErrorMessage(error) || 'Sign up failed. Please try again.' };
-      }
+      const result = await api<{ token: string; user: ApiUser }>('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, password }),
+      });
+      if (!result.ok) return { ok: false, message: result.message };
+      await applySession(result.data.token, result.data.user);
+      return { ok: true, message: 'Account created. You are signed in.' };
     },
-    [authLoaded, clerkSignUp, refreshProfile, setSignUpActive, signUpLoaded]
+    [applySession]
   );
 
   const signOut = useCallback(async () => {
-    await clerkSignOut();
-    setToken(null);
-    setCurrentUser(null);
-  }, [clerkSignOut]);
+    await applySession(null, null);
+  }, [applySession]);
 
-  const updateProfile = useCallback(
-    async (updates: ProfileUpdateInput): Promise<AuthActionResult> => {
-      if (!userLoaded || !clerkUser) {
-        return { ok: false, message: 'Please sign in first.' };
-      }
+  const updateProfile = useCallback(async (updates: ProfileUpdateInput): Promise<AuthActionResult> => {
+    if (!tokenRef.current) return { ok: false, message: 'Please sign in first.' };
+    const body: Record<string, string> = {};
+    if (updates.name !== undefined) body.name = updates.name.trim();
+    if (updates.email !== undefined && updates.email.trim()) body.email = updates.email.trim();
+    if (updates.imageUrl !== undefined) body.imageUrl = updates.imageUrl.trim();
 
-      const trimmedName = updates.name?.trim();
-      const trimmedEmail = updates.email?.trim();
-      const trimmedImageUrl = updates.imageUrl?.trim();
-
-      const [firstName, ...rest] = (trimmedName || clerkUser.fullName || '').split(/\s+/);
-      const lastName = rest.length > 0 ? rest.join(' ') : '';
-
-      if (trimmedEmail && trimmedEmail !== clerkUser.primaryEmailAddress?.emailAddress) {
-        return {
-          ok: false,
-          message: 'Email updates require Clerk email verification flow. Update it in Clerk user settings.',
-        };
-      }
-
-      try {
-        await clerkUser.update({
-          firstName: firstName || undefined,
-          lastName: lastName || undefined,
-          unsafeMetadata: {
-            ...(typeof clerkUser.unsafeMetadata === 'object' ? clerkUser.unsafeMetadata : {}),
-            ...(trimmedImageUrl ? { imageUrl: trimmedImageUrl } : {}),
-          },
-        });
-
-        setCurrentUser((prev) => ({
-          sub: prev?.sub ?? null,
-          email: clerkUser.primaryEmailAddress?.emailAddress ?? prev?.email ?? null,
-          name: trimmedName || clerkUser.fullName || prev?.name || null,
-          imageUrl: trimmedImageUrl || prev?.imageUrl || null,
-          claims: prev?.claims ?? null,
-        }));
-
-        return { ok: true, message: 'Profile updated.' };
-      } catch (error) {
-        return { ok: false, message: extractErrorMessage(error) || 'Failed to update profile.' };
-      }
-    },
-    [clerkUser, userLoaded]
-  );
+    const result = await api<{ user: ApiUser }>('/api/auth/me', { method: 'PATCH', body: JSON.stringify(body) }, tokenRef.current);
+    if (!result.ok) return { ok: false, message: result.message };
+    setCurrentUser(toAuthUser(result.data.user));
+    return { ok: true, message: 'Profile updated.' };
+  }, []);
 
   const recordVisit = useCallback(
     async (stadiumId: string): Promise<AuthActionResult> => {
-      const baseUrl = getApiBaseUrl();
-      if (!baseUrl) return { ok: false, message: 'API Base URL not configured' };
-
-      const currentToken = await getToken();
-      if (!currentToken) return { ok: false, message: 'Authentication required' };
-
-      try {
-        const response = await fetch(`${baseUrl}/api/visits`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${currentToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ stadiumId }),
-        });
-
-        if (!response.ok) {
-          return { ok: false, message: 'Failed to record visit' };
-        }
-
-        // Refresh profile to update visit count
-        await refreshProfile();
-
-        return { ok: true };
-      } catch (error) {
-        return { ok: false, message: 'Network error while recording visit' };
-      }
+      if (!tokenRef.current) return { ok: false, message: 'Authentication required' };
+      const result = await api('/api/visits', { method: 'POST', body: JSON.stringify({ stadiumId }) }, tokenRef.current);
+      if (!result.ok) return { ok: false, message: result.message || 'Failed to record visit' };
+      await refreshProfile();
+      return { ok: true };
     },
-    [getToken, refreshProfile]
+    [refreshProfile]
   );
 
-  const initialized = authLoaded && userLoaded;
-
-  useEffect(() => {
-    if (!initialized) {
-      return;
-    }
-
-    if (!isSignedIn) {
-      setToken(null);
-      setCurrentUser(null);
-      return;
-    }
-
-    void refreshProfile();
-  }, [initialized, isSignedIn, refreshProfile]);
+  const getToken = useCallback(async () => tokenRef.current, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       initialized,
-      isAuthenticated: Boolean(isSignedIn),
+      isAuthenticated: Boolean(token),
       token,
       user: currentUser,
       signIn,
@@ -352,8 +222,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshProfile,
       updateProfile,
       recordVisit,
+      getToken,
     }),
-    [currentUser, initialized, isSignedIn, recordVisit, refreshProfile, signIn, signOut, signUp, token, updateProfile]
+    [currentUser, getToken, initialized, recordVisit, refreshProfile, signIn, signOut, signUp, token, updateProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

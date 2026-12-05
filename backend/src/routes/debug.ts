@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { requireClerkAuth } from '../lib/clerk-auth.js';
+import { requireAuth } from '../lib/auth.js';
 
 const router = Router();
 
-router.get('/', requireClerkAuth, (_req, res) => {
+router.get('/', requireAuth, (_req, res) => {
   res.json({ success: true });
 });
 
